@@ -6,6 +6,9 @@ App web instalable (PWA) para iPad con Apple Pencil: croquis y plantas a mano al
 HTML + CSS + JavaScript puro con módulos ES, sin librerías ni compilación. Se sirve como archivos estáticos.
 El dibujo se guarda en localStorage del navegador (queda en el iPad). Funciona sin internet si se sirve por https.
 
+Publicada en https://dasnevestom.github.io/croquis/ (GitHub Pages, repo público Dasnevestom/croquis, rama main, raíz).
+Para publicar: `.\publicar.ps1 "mensaje"` (commit + push; Pages tarda 1-2 min).
+
 ## Mapa de zonas
 | Zona | Qué hace | Archivo y funciones clave |
 |---|---|---|
@@ -35,6 +38,7 @@ El dibujo se guarda en localStorage del navegador (queda en el iPad). Funciona s
 - 2026-12-15 · El dedo mueve y el Pencil dibuja; mientras el Pencil dibuja se ignoran los toques · evita trazos con la palma.
 - 2026-12-15 · Teclado numérico propio en el panel de medida · el teclado del iPad tapaba medio plano.
 - 2026-12-15 · Cambiar una cota estira el ambiente (stretchEnd) · un rectángulo de 3×2 pasa a 4,25×2 y sigue recto.
+- 2026-12-15 · Hosting en GitHub Pages · elegido por el usuario; gratis y https. El repo tiene que ser público en la cuenta gratis.
 - 2026-12-15 · Service worker "primero la red" · con conexión siempre carga la versión nueva; sin conexión usa la guardada.
 
 ## Relaciones no obvias
@@ -43,12 +47,16 @@ El dibujo se guarda en localStorage del navegador (queda en el iPad). Funciona s
 - Conectividad de paredes = extremos a menos de 1e-6 m (`linkedEnds`, `stretchEnd`). `cleanPt` redondea para que coincidan.
 - Arrastrar un extremo con "Elegir" mueve solo ese vértice (y los unidos); cambiar la cota traslada la pared vecina entera.
 - Agregar un archivo JS nuevo → sumarlo a la lista FILES de `sw.js`.
+- Rutas siempre relativas (sin `/` inicial): la app vive en `/croquis/`, no en la raíz del dominio.
+- El navegador interno de Claude no registra service workers de sitios remotos (falla también en squoosh.app): el modo offline se prueba en Safari del iPad.
 
 ## Historial
 - 2026-12-15 · v0.1 · Prototipo: lápiz con presión, estilógrafo 0,1–0,8, goma por trazo o parcial, línea con medida en vivo, imán a cuadrícula/extremos/puntos medios/ángulos, trazo→recta, panel de medida, estirar ambiente, seleccionar/mover, deshacer (también con dos dedos), guardado local, exportar PNG, PWA.
 
+- 2026-12-15 · v0.1 · Publicada en GitHub Pages; se agregó publicar.ps1, .gitignore y .nojekyll.
+
 ## Pendientes y bugs conocidos
-- [ ] Probar en un iPad real con Pencil (latencia, presión, rechazo de palma, hover).
+- [ ] Probar en un iPad real con Pencil (latencia, presión, rechazo de palma, hover) y el modo sin conexión en Safari.
 - [ ] Muros con espesor (15/20/30 cm), puertas y ventanas.
 - [ ] Superficie en m² de cada ambiente cerrado.
 - [ ] Capas, varios dibujos guardados con nombre.

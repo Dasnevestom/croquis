@@ -2,7 +2,21 @@
 
 App para iPad y Apple Pencil para hacer croquis y plantas con medidas.
 
-## Probarla
+**Abrirla:** https://dasnevestom.github.io/croquis/
+
+En el iPad: abrila en Safari → botón Compartir → **Agregar a pantalla de inicio**.
+Queda como una app y, después de abrirla una vez con internet, funciona sin conexión.
+
+## Publicar cambios
+Desde esta carpeta, en PowerShell:
+
+```
+.\publicar.ps1 "qué cambió"
+```
+
+En uno o dos minutos está en línea. El iPad toma la versión nueva la próxima vez que abre la app con internet.
+
+## Probarla en la computadora
 
 ### En la computadora
 Abrí una terminal en esta carpeta y corré:
@@ -18,8 +32,7 @@ Después abrí http://localhost:8000 en el navegador.
    (por ejemplo `http://192.168.1.5:8000`). Si Windows pregunta por el firewall, permití Python en redes privadas.
 2. Para tenerla como app: botón Compartir → **Agregar a pantalla de inicio**.
 
-Para que funcione **sin internet** y sin la PC prendida, hay que publicarla en https
-(Netlify, GitHub Pages o Cloudflare Pages, gratis): ahí el iPad la guarda completa.
+Por esta vía (http) no funciona sin conexión: para eso usá la dirección de GitHub Pages de arriba.
 
 ## Cómo se usa
 
