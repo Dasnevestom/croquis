@@ -1,8 +1,8 @@
 # Cerebro: Croquis
-Actualizado: 2026-12-15 · versión v0.1 (prototipo) · mapa: `croquis_mapa.md` (huellas por archivo)
+Actualizado: 2026-12-15 · versión v0.2 · mapa: `croquis_mapa.md` (huellas por archivo)
 
 ## Qué es
-App web instalable (PWA) para iPad con Apple Pencil: croquis y plantas a mano alzada con medidas.
+App web instalable (PWA) para iPad con Apple Pencil: croquis y plantas a mano alzada con medidas, muros y superficies.
 HTML + CSS + JavaScript puro con módulos ES, sin librerías ni compilación. Se sirve como archivos estáticos.
 El dibujo se guarda en localStorage del navegador (queda en el iPad). Funciona sin internet si se sirve por https.
 
@@ -12,25 +12,29 @@ Para publicar: `.\publicar.ps1 "mensaje"` (commit + push; Pages tarda 1-2 min).
 ## Mapa de zonas
 | Zona | Qué hace | Archivo y funciones clave |
 |---|---|---|
-| Modelo y deshacer | elementos, ajustes, cámara, historial, guardado | `js/doc.js`: begin/commit/cancel, undo/redo, saveDoc, load |
-| Geometría | distancias, ángulos, formato con coma decimal | `js/geom.js`: distToSeg, segCircle, angleOf, dirFromAngle, fmtLen, parseNum |
-| Dibujo | cuadrícula adaptativa, elementos, cotas, capa activa, exportar | `js/render.js`: draw, drawGrid, drawElements, drawDim, drawOverlay, renderExport |
-| Entrada y herramientas | Pencil/dedos/mouse, gestos, imán, goma, seleccionar | `js/input.js`: onDown/onMove/onUp, startGesture/gestureMove/endGesture, snapPoint, eraseCircle, straighten |
-| Pantalla | barras, opciones, panel de medida con teclado propio, atajos | `js/app.js`: setTool, renderToolOptions, openSheet/applySheet, stretchEnd, exportPng |
-| Offline | caché de la app | `sw.js`, `manifest.webmanifest`, `icons/` |
+| Modelo y deshacer | elementos, ajustes, cámara, historial, guardado | `js/doc.js`: isSeg, begin/commit/cancel, undo/redo, saveDoc, load |
+| Geometría | distancias, ángulos, polígonos, formato con coma decimal | `js/geom.js`: distToSeg, segCircle, segIntersect, signedArea, pointInPoly, insetPoly, fmtLen, fmtArea |
+| Ambientes | recintos cerrados y su superficie a cara interior | `js/rooms.js`: faces (con caché), roomAt, computeFaces |
+| Dibujo | cuadrícula, muros, elementos, cotas, rótulos, capa activa, exportar | `js/render.js`: draw, drawElements, drawWalls, drawDim, drawRoomLabel, totalArea, drawOverlay, renderExport |
+| Entrada y herramientas | Pencil/dedos/mouse, gestos, imán, goma, seleccionar, rotular | `js/input.js`: startGesture/gestureMove/endGesture, snapPoint, eraseCircle, straighten, addRoom |
+| Pantalla | barras, opciones, panel de medida, panel del ambiente, atajos | `js/app.js`: setTool, renderToolOptions, openSheet/applySheet, stretchEnd, openRoomPanel, exportPng |
+| Offline | caché de la app | `sw.js` (lista FILES + CACHE versionado), `manifest.webmanifest`, `icons/` |
 
 ## Flujos principales
 - Trazo: startGesture('draw') → begin → addPoint (eventos coalescidos) → armHold → endGesture → push → commit.
 - Trazo → recta: armHold (450 ms quieto) → straighten (desvío < 7 % del largo) → gesto pasa a 'line' → endGesture crea la línea.
-- Línea: startGesture('line') → snapPoint(sin ancla) → gestureMove snapPoint(ancla) → endGesture. Si fue un toque → ui.openLineDialog('new').
+- Línea / muro: startGesture('line'|'wall') → snapPoint → gestureMove snapPoint(ancla) → endGesture crea según overlay.line.type. Toque → ui.openLineDialog('new', type).
 - Editar cota: toque en la cota (R.labels) → openSheet('edit') → applySheet → stretchEnd.
+- Superficie: herramienta 'room' → toque → addRoom → roomAt(p) → crea { type:'room', p, name } → openRoomPanel. Los m² se recalculan al dibujar (roomAt con caché).
 - Deshacer: commit guarda el JSON anterior de doc.elements en la pila; undo/redo intercambian.
 
 ## Datos
 - `croquis.doc.v1` = { scale, elements[] }. Coordenadas en METROS, y hacia abajo.
 - Trazo: { id, type:'stroke', tool:'pencil'|'pen', w (mm de papel), pts:[[x,y,presión]] }.
 - Línea: { id, type:'line', tool, w, a:{x,y}, b:{x,y}, dim:bool }.
-- `croquis.settings.v1` (herramienta, grosores, interruptores) y `croquis.cam.v1` (z = px por metro, ox, oy).
+- Muro: { id, type:'wall', t (espesor en m), a, b (eje), dim:bool }.
+- Ambiente: { id, type:'room', p:{x,y} (rótulo), name }. La superficie NO se guarda: se calcula.
+- `croquis.settings.v1` (herramienta, grosores, wallT, interruptores) y `croquis.cam.v1` (z = px por metro, ox, oy).
 
 ## Reglas y decisiones
 - 2026-12-15 · Web/PWA en vez de Swift · se desarrolla desde Windows y se prueba directo en el iPad; nativo queda para después.
@@ -40,25 +44,31 @@ Para publicar: `.\publicar.ps1 "mensaje"` (commit + push; Pages tarda 1-2 min).
 - 2026-12-15 · Cambiar una cota estira el ambiente (stretchEnd) · un rectángulo de 3×2 pasa a 4,25×2 y sigue recto.
 - 2026-12-15 · Hosting en GitHub Pages · elegido por el usuario; gratis y https. El repo tiene que ser público en la cuenta gratis.
 - 2026-12-15 · Service worker "primero la red" · con conexión siempre carga la versión nueva; sin conexión usa la guardada.
+- 2026-12-15 · Muros por eje, la cota mide el eje · se dibujan y editan igual que las líneas (isSeg).
+- 2026-12-15 · Superficie a cara interior de muro (insetPoly corre cada lado medio espesor) · es lo que se usa para locales; las líneas cuentan con espesor 0.
+- 2026-12-15 · El ambiente guarda solo un punto (p) y el área se calcula siempre · si cambian las paredes, los m² se actualizan solos.
+- 2026-12-15 · Muros dibujados en dos pasadas (contornos y después rellenos) · los encuentros en L, T y cruz quedan limpios sin calcular ingletes.
+- 2026-12-15 · Cotas de muros exteriores van del lado de afuera de los ambientes · se leen sin chocar con tabiques.
 
 ## Relaciones no obvias
 - `doc.elements` se reemplaza entero (undo, goma): nunca guardar una referencia al array, siempre leer `doc.elements`.
 - Las cotas tocables (`R.labels`) se calculan al redibujar la escena; si la escena no se dibujó (pestaña oculta) están vacías.
-- Conectividad de paredes = extremos a menos de 1e-6 m (`linkedEnds`, `stretchEnd`). `cleanPt` redondea para que coincidan.
+- Conectividad = extremos a menos de 1e-6 m (`linkedEnds`, `stretchEnd`); en rooms.js, puntos a menos de 0,1 mm. `cleanPt` redondea para que coincidan.
+- Para que un ambiente cierre, las paredes tienen que tocarse en extremos, cruzarse o terminar sobre otra (T). Los tramos sueltos se ignoran.
+- Lo que sea "elemento con extremos a y b" usa `isSeg`: si se agrega otro tipo así (p. ej. baranda), sumarlo ahí.
 - Arrastrar un extremo con "Elegir" mueve solo ese vértice (y los unidos); cambiar la cota traslada la pared vecina entera.
-- Agregar un archivo JS nuevo → sumarlo a la lista FILES de `sw.js`.
+- Agregar un archivo JS nuevo → sumarlo a FILES de `sw.js` y subir CACHE.
 - Rutas siempre relativas (sin `/` inicial): la app vive en `/croquis/`, no en la raíz del dominio.
-- El navegador interno de Claude no registra service workers de sitios remotos (falla también en squoosh.app): el modo offline se prueba en Safari del iPad.
+- El navegador interno de Claude no registra service workers de sitios remotos y no corre requestAnimationFrame en pestañas ocultas (sacar una captura lo destraba).
 
 ## Historial
-- 2026-12-15 · v0.1 · Prototipo: lápiz con presión, estilógrafo 0,1–0,8, goma por trazo o parcial, línea con medida en vivo, imán a cuadrícula/extremos/puntos medios/ángulos, trazo→recta, panel de medida, estirar ambiente, seleccionar/mover, deshacer (también con dos dedos), guardado local, exportar PNG, PWA.
-
-- 2026-12-15 · v0.1 · Publicada en GitHub Pages; se agregó publicar.ps1, .gitignore y .nojekyll.
+- 2026-12-15 · v0.1 · Prototipo: lápiz, estilógrafo, goma, línea con medida, imán, trazo→recta, panel de medida, estirar ambiente, seleccionar, deshacer, guardado, PNG, PWA. Publicada en GitHub Pages con publicar.ps1.
+- 2026-12-15 · v0.2 · Muros con espesor (10/15/20/30 cm) y herramienta Superficie con nombre y m² a cara interior; total en la barra de estado; cotas de muros exteriores afuera. Nuevo rooms.js; tocados isSeg en doc/input/app/render, drawWalls, drawRoomLabel, addRoom, openRoomPanel.
 
 ## Pendientes y bugs conocidos
 - [ ] Probar en un iPad real con Pencil (latencia, presión, rechazo de palma, hover) y el modo sin conexión en Safari.
-- [ ] Muros con espesor (15/20/30 cm), puertas y ventanas.
-- [ ] Superficie en m² de cada ambiente cerrado.
+- [ ] Puertas y ventanas sobre los muros.
+- [ ] Opción de cota a cara interior (hoy los muros se acotan al eje).
 - [ ] Capas, varios dibujos guardados con nombre.
 - [ ] Exportar PDF a escala (A4/A3) y DXF.
 - [ ] Cotas con líneas de cota (flechas/ticks) y cotas acumuladas.

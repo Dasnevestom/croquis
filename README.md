@@ -42,14 +42,18 @@ Por esta vía (http) no funciona sin conexión: para eso usá la dirección de G
 | Lápiz | Boceto con presión. Terminá un trazo y dejá el lápiz quieto: se vuelve una recta con medida. |
 | Estilógrafo | Ancho fijo (0,1 a 0,8 mm a la escala elegida). También convierte trazos en rectas. |
 | Línea | Arrastrá y ves la medida en vivo. Tocá un punto sin arrastrar para escribir la medida y la dirección. |
-| Goma | Borra el trazo entero o solo por donde pasa (modo Parcial). |
+| Muro | Como la línea, pero con espesor (10, 15, 20 o 30 cm). Se dibuja y se acota por el eje. |
+| Superficie | Tocá adentro de un ambiente cerrado: muestra sus m² a cara interior de muro y le ponés nombre. Si después cambiás las paredes, los m² se actualizan solos. |
+| Goma | Borra el trazo entero o solo por donde pasa (modo Parcial; en un muro abre un hueco). |
 
 - **Tocar una cota** abre el panel para cambiarla. Si es una pared de un ambiente, el ambiente se estira y sigue recto.
 - **Imán**: engancha a la cuadrícula, a los extremos y a los puntos medios. **Ángulos**: engancha a 90°, 45° y 15°.
 - **Dos dedos**: mover y hacer zoom. **Toque con dos dedos**: deshacer. **Con tres**: rehacer.
 - Todo se guarda solo en el iPad.
 
-Atajos con teclado: V, P, B, L, E (herramientas), Ctrl/Cmd+Z, Supr para borrar, F para ver todo.
+- La barra de abajo suma la superficie de todos los ambientes rotulados.
+
+Atajos con teclado: V, P, B, L, M, S, E (herramientas), Ctrl/Cmd+Z, Supr para borrar, F para ver todo.
 
 ## Para quien programa
 Leer `croquis_cerebro.md` (decisiones y estructura) y `croquis_mapa.md` (funciones y relaciones).

@@ -1,6 +1,6 @@
 // Guarda la app en el iPad para que abra sin internet.
 // Con conexión siempre baja la versión nueva (y la guarda); sin conexión usa la guardada.
-const CACHE = 'croquis-v1';
+const CACHE = 'croquis-v2';
 const FILES = [
   './',
   'index.html',
@@ -10,6 +10,7 @@ const FILES = [
   'js/geom.js',
   'js/input.js',
   'js/render.js',
+  'js/rooms.js',
   'manifest.webmanifest',
   'icons/icon-180.png',
   'icons/icon-512.png',

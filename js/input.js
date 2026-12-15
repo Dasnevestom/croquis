@@ -6,13 +6,15 @@
 //   - Mientras el Pencil dibuja se ignoran los toques: así la palma apoyada no molesta.
 //   - Toque con dos dedos = deshacer; con tres = rehacer.
 
-import { doc, settings, cam, view, begin, commit, cancel, undo, redo, findEl, saveCam } from './doc.js';
+import { doc, settings, cam, view, begin, commit, cancel, undo, redo, findEl, saveCam, isSeg } from './doc.js';
+import { roomAt } from './rooms.js';
 import { R, overlay, s2w, w2s, invalidate, request, snapStep, strokePx } from './render.js';
 import { dist, distToSeg, segCircle, lerp, roundTo, cleanPt, dirFromAngle, maxDeviation, uid, DEG } from './geom.js';
 
 // Funciones que completa app.js (para no tener dependencias circulares).
 export const ui = {
   openLineDialog: () => {},
+  openRoomPanel: () => {},
   closeSheet: () => {},
   selectionChanged: () => {},
   camChanged: () => {},
@@ -208,15 +210,19 @@ function startGesture(e, p) {
     g.prevW = w;
     eraseAlong(w, w);
     overlay.eraser = { x: p.x, y: p.y, r: settings.eraserR };
-  } else if (tool === 'line') {
+  } else if (tool === 'line' || tool === 'wall') {
     const lab = labelAt(p);
     if (lab) { g = null; select(lab.id); ui.openLineDialog({ mode: 'edit', id: lab.id }); return; }
     const s = snapPoint(w, null);
     g.kind = 'line';
     g.fromLineTool = true;
-    overlay.line = { a: s.p, b: s.p, tool: 'pen', w: settings.penW };
+    overlay.line = tool === 'wall'
+      ? { type: 'wall', t: settings.wallT, a: s.p, b: s.p }
+      : { a: s.p, b: s.p, tool: 'pen', w: settings.penW };
     overlay.measure = true;
     overlay.snap = s.kind === 'free' ? null : s;
+  } else if (tool === 'room') {
+    g.kind = 'room-tap';
   } else if (tool === 'select') {
     selectDown(p, w);
   }
@@ -256,7 +262,7 @@ function gestureMove(e, p) {
       const np = cleanPt(s.p);
       Object.assign(g.el[g.end], np);
       for (const lp of g.linked) Object.assign(lp, np);
-      overlay.line = { a: g.anchor, b: g.el[g.end], tool: g.el.tool, w: g.el.w };
+      overlay.line = { type: g.el.type, t: g.el.t, a: g.anchor, b: g.el[g.end], tool: g.el.tool, w: g.el.w };
       overlay.snap = s.kind === 'end' || s.kind === 'mid' ? s : null;
       invalidate();
       break;
@@ -298,10 +304,13 @@ function endGesture() {
       if (gg.fromLineTool && gg.maxMove < 8) {
         // Toque sin arrastrar: escribir la medida a mano desde ese punto.
         cancel();
-        ui.openLineDialog({ mode: 'new', a: L.a });
+        ui.openLineDialog({ mode: 'new', a: L.a, type: L.type === 'wall' ? 'wall' : 'line' });
       } else if (lenPx >= 3) {
         begin();
-        doc.elements.push({ id: uid(), type: 'line', tool: L.tool, w: L.w, a: cleanPt(L.a), b: cleanPt(L.b), dim: true });
+        const base = { id: uid(), a: cleanPt(L.a), b: cleanPt(L.b), dim: true };
+        doc.elements.push(L.type === 'wall'
+          ? { ...base, type: 'wall', t: L.t }
+          : { ...base, type: 'line', tool: L.tool, w: L.w });
         commit();
       } else {
         cancel();
@@ -318,9 +327,29 @@ function endGesture() {
       break;
     case 'move':
       commit();
+      // Toque sobre el rótulo de un ambiente (sin arrastrar): cambiar el nombre.
+      if (gg.el.type === 'room' && gg.maxMove < 8) ui.openRoomPanel(gg.el.id);
+      break;
+    case 'room-tap':
+      if (gg.maxMove < 12) addRoom(s2w(gg.start.x, gg.start.y));
       break;
   }
   invalidate();
+}
+
+// Herramienta Superficie: rotula el ambiente cerrado donde se tocó.
+function addRoom(w) {
+  if (!roomAt(w)) {
+    ui.notify('Ese lugar no está cerrado. Tocá adentro de un ambiente con todas sus paredes unidas.', 4000);
+    return;
+  }
+  const n = doc.elements.filter((e) => e.type === 'room').length + 1;
+  const room = { id: uid(), type: 'room', p: cleanPt(w), name: `Ambiente ${n}` };
+  begin();
+  doc.elements.push(room);
+  commit();
+  select(room.id);
+  ui.openRoomPanel(room.id, true);
 }
 
 // Un segundo dedo llegó mientras se dibujaba con el dedo: era un pellizco, no un trazo.
@@ -372,7 +401,7 @@ export function snapPoint(w, anchor, exclude) {
     const tolEnd = 14 / cam.z, tolMid = 10 / cam.z;
     let best = null, bd = tolEnd;
     for (const el of doc.elements) {
-      if (el.type !== 'line') continue;
+      if (!isSeg(el)) continue;
       for (const pt of [el.a, el.b]) {
         if (exclude && exclude.has(pt)) continue;
         const d = dist(w, pt);
@@ -382,7 +411,7 @@ export function snapPoint(w, anchor, exclude) {
     if (best) return best;
     bd = tolMid;
     for (const el of doc.elements) {
-      if (el.type !== 'line' || (exclude && (exclude.has(el.a) || exclude.has(el.b)))) continue;
+      if (!isSeg(el) || (exclude && (exclude.has(el.a) || exclude.has(el.b)))) continue;
       const m = lerp(el.a, el.b, 0.5);
       const d = dist(w, m);
       if (d < bd) { bd = d; best = { p: m, kind: 'mid' }; }
@@ -418,7 +447,7 @@ export function snapPoint(w, anchor, exclude) {
 export function linkedEnds(pt, self) {
   const out = [];
   for (const el of doc.elements) {
-    if (el === self || el.type !== 'line') continue;
+    if (el === self || !isSeg(el)) continue;
     if (dist(el.a, pt) < 1e-6) out.push(el.a);
     if (dist(el.b, pt) < 1e-6) out.push(el.b);
   }
@@ -435,7 +464,12 @@ function eraseAlong(w0, w1) {
 }
 
 const P = (p) => ({ x: p[0], y: p[1] });
-const halfW = (el) => strokePx(el, cam.z, 1) / 2 / cam.z;
+const ROOM_R = 30; // radio tocable del rótulo de un ambiente, en px
+const halfW = (el) => {
+  if (el.type === 'wall') return el.t / 2;
+  if (el.type === 'room') return ROOM_R / cam.z;
+  return strokePx(el, cam.z, 1) / 2 / cam.z;
+};
 
 function eraseCircle(c, r) {
   let changed = false;
@@ -445,7 +479,7 @@ function eraseCircle(c, r) {
     if (!hits(el, c, rr)) { out.push(el); continue; }
     changed = true;
     if (view.sel === el.id) select(null);
-    if (settings.eraserMode === 'stroke') continue;
+    if (settings.eraserMode === 'stroke' || el.type === 'room') continue;
     if (el.type === 'stroke') {
       if (el.pts.length < 2) continue;
       for (const piece of clipPolyline(el.pts, c, rr)) out.push({ ...el, id: uid(), pts: piece });
@@ -461,7 +495,8 @@ function eraseCircle(c, r) {
 }
 
 function hits(el, c, r) {
-  if (el.type === 'line') return distToSeg(c, el.a, el.b) < r;
+  if (isSeg(el)) return distToSeg(c, el.a, el.b) < r;
+  if (el.type === 'room') return dist(c, el.p) < r;
   const pts = el.pts;
   if (pts.length === 1) return dist(c, P(pts[0])) < r;
   for (let i = 1; i < pts.length; i++) if (distToSeg(c, P(pts[i - 1]), P(pts[i])) < r) return true;
@@ -503,7 +538,7 @@ function selectDown(p, w) {
   if (lab) { g = null; select(lab.id); ui.openLineDialog({ mode: 'edit', id: lab.id }); return; }
 
   const sel = view.sel && findEl(view.sel);
-  if (sel && sel.type === 'line') {
+  if (sel && isSeg(sel)) {
     for (const end of ['a', 'b']) {
       const s = w2s(sel[end]);
       if (Math.hypot(s.x - p.x, s.y - p.y) < 24) {
@@ -536,9 +571,11 @@ function selectDown(p, w) {
 }
 
 function moveFrom(el, orig, dx, dy) {
-  if (el.type === 'line') {
+  if (isSeg(el)) {
     el.a = cleanPt({ x: orig.a.x + dx, y: orig.a.y + dy });
     el.b = cleanPt({ x: orig.b.x + dx, y: orig.b.y + dy });
+  } else if (el.type === 'room') {
+    el.p = cleanPt({ x: orig.p.x + dx, y: orig.p.y + dy });
   } else {
     el.pts = orig.pts.map((q) => [q[0] + dx, q[1] + dy, q[2]]);
   }

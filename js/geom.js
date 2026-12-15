@@ -59,9 +59,70 @@ export function maxDeviation(pts) {
   return m;
 }
 
+// ---------- Polígonos ----------
+const cross = (ax, ay, bx, by) => ax * by - ay * bx;
+
+// Área con signo (fórmula del cordón). Positiva = recorrido "antihorario" en sentido algebraico.
+export function signedArea(pts) {
+  let s = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], q = pts[(i + 1) % pts.length];
+    s += p.x * q.y - q.x * p.y;
+  }
+  return s / 2;
+}
+
+export function pointInPoly(p, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[i], b = pts[j];
+    if ((a.y > p.y) !== (b.y > p.y) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+// Cruce de los segmentos a-b y c-d: { t, u } (posición sobre cada uno, 0 a 1) o null si son paralelos.
+export function segIntersect(a, b, c, d) {
+  const rx = b.x - a.x, ry = b.y - a.y, sx = d.x - c.x, sy = d.y - c.y;
+  const den = cross(rx, ry, sx, sy);
+  if (Math.abs(den) < 1e-12) return null;
+  const qx = c.x - a.x, qy = c.y - a.y;
+  return { t: cross(qx, qy, sx, sy) / den, u: cross(qx, qy, rx, ry) / den };
+}
+
+// Achica un polígono (positivo) corriendo cada lado hacia adentro su propia distancia d[i].
+// Sirve para pasar del eje de los muros a la cara interior del ambiente.
+export function insetPoly(pts, d) {
+  const n = pts.length;
+  const off = [];
+  for (let i = 0; i < n; i++) {
+    const a = pts[i], b = pts[(i + 1) % n];
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len; // normal hacia adentro
+    off.push({ a: { x: a.x + nx * d[i], y: a.y + ny * d[i] }, b: { x: b.x + nx * d[i], y: b.y + ny * d[i] } });
+  }
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const L1 = off[(i - 1 + n) % n], L2 = off[i];
+    const hit = segIntersect(L1.a, L1.b, L2.a, L2.b);
+    out.push(hit ? lerp(L1.a, L1.b, hit.t) : L2.a);
+  }
+  return out;
+}
+
+export function centroid(pts) {
+  let x = 0, y = 0;
+  for (const p of pts) { x += p.x; y += p.y; }
+  return { x: x / pts.length, y: y / pts.length };
+}
+
 // ---------- Formato (coma decimal, como en Argentina) ----------
 export function fmtLen(m) {
   return m.toFixed(2).replace('.', ',');
+}
+
+export function fmtArea(m2) {
+  return m2.toFixed(2).replace('.', ',');
 }
 
 export function fmtAng(deg) {

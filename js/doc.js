@@ -3,6 +3,8 @@
 // Elementos (coordenadas en metros):
 //   trazo: { id, type: 'stroke', tool: 'pencil' | 'pen', w: grosor en mm de papel, pts: [[x, y, presión], ...] }
 //   línea: { id, type: 'line',   tool: 'pencil' | 'pen', w: grosor en mm de papel, a: {x, y}, b: {x, y}, dim: true }
+//   muro:  { id, type: 'wall',   t: espesor en metros, a: {x, y}, b: {x, y} (eje del muro), dim: true }
+//   ambiente: { id, type: 'room', p: {x, y} (dónde va el rótulo), name } — la superficie se calcula sola (rooms.js)
 //
 // El grosor está en mm "de papel": en pantalla se multiplica por la escala (1:50, 1:100...),
 // así un estilógrafo 0,3 dibuja lo mismo que en una lámina impresa a esa escala.
@@ -18,6 +20,7 @@ export const settings = {
   tool: 'pen',
   penW: 0.3,        // estilógrafo, mm
   pencilW: 0.5,     // lápiz, mm
+  wallT: 0.15,      // espesor de muro, m
   eraserMode: 'stroke', // 'stroke' borra el trazo entero, 'partial' solo lo que toca
   eraserR: 14,      // radio de la goma en px de pantalla
   grid: true,
@@ -40,6 +43,9 @@ const redoStack = [];
 let pending = null;
 
 const snapshot = () => JSON.stringify(doc.elements);
+
+// Elementos con dos extremos a y b (se enganchan, se acotan y se estiran igual).
+export const isSeg = (el) => el.type === 'line' || el.type === 'wall';
 
 export function findEl(id) {
   return doc.elements.find((e) => e.id === id) || null;

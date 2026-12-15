@@ -2,11 +2,14 @@
 
 import {
   doc, settings, cam, view, hooks, load, begin, commit, undo, redo, canUndo, canRedo,
-  newDoc, saveSettings, saveDoc, saveCam, findEl,
+  newDoc, saveSettings, saveDoc, saveCam, findEl, isSeg,
 } from './doc.js';
-import { R, overlay, initRender, invalidate, request, gridSpacing, snapStep, bounds, renderExport } from './render.js';
+import {
+  R, overlay, initRender, invalidate, request, gridSpacing, snapStep, bounds, renderExport, totalArea,
+} from './render.js';
 import { initInput, ui, select, zoomAbout, isBusy } from './input.js';
-import { fmtLen, fmtAng, fmtStep, parseNum, angleOf, dirFromAngle, dist, cleanPt, uid } from './geom.js';
+import { roomAt } from './rooms.js';
+import { fmtLen, fmtAng, fmtArea, fmtStep, parseNum, angleOf, dirFromAngle, dist, cleanPt, uid } from './geom.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -16,10 +19,14 @@ const HINTS = {
   pencil: 'Lápiz para bocetar: la presión cambia el trazo. Si terminás un trazo y dejás el lápiz quieto, se convierte en una recta con medida.',
   pen: 'Estilógrafo de ancho fijo. Si terminás un trazo y dejás el lápiz quieto, se convierte en una recta con medida.',
   line: 'Arrastrá para trazar una línea y ver su medida. Tocá un punto sin arrastrar para escribir la medida. Tocá una cota para cambiarla.',
-  eraser: 'Goma: borra el trazo entero o, en modo parcial, solo por donde pasás.',
+  wall: 'Muro: se dibuja por el eje y la cota mide el eje. Tocá un punto sin arrastrar para escribir la medida; con "Crear y seguir" armás el ambiente entero.',
+  room: 'Superficie: tocá adentro de un ambiente cerrado para ver sus m² (a cara interior de muros). Se actualiza sola si cambiás las paredes.',
+  eraser: 'Goma: borra el trazo entero o, en modo parcial, solo por donde pasás (en un muro abre un hueco).',
 };
 
 const PEN_WIDTHS = [0.1, 0.2, 0.3, 0.5, 0.8];
+const WALL_THICK = [0.1, 0.15, 0.2, 0.3];
+const ROOM_NAMES = ['Living', 'Comedor', 'Cocina', 'Dormitorio', 'Baño', 'Toilette', 'Lavadero', 'Pasillo', 'Estar', 'Estudio', 'Garage', 'Galería'];
 const PENCIL_WIDTHS = [[0.3, 'Fino'], [0.5, 'Medio'], [0.9, 'Grueso']];
 const ERASER_SIZES = [[8, 'Chica'], [14, 'Media'], [28, 'Grande']];
 
@@ -37,10 +44,11 @@ hooks.changed = () => {
 };
 
 ui.openLineDialog = openSheet;
-ui.closeSheet = () => closeSheet();
+ui.openRoomPanel = openRoomPanel;
+ui.closeSheet = () => { closeSheet(); closeRoomPanel(); };
 ui.selectionChanged = updateSelbar;
 ui.camChanged = () => {};
-ui.notify = (t) => showHint(t, 900);
+ui.notify = (t, ms = 900) => showHint(t, ms);
 
 R.onFrame = updateStatus;
 
@@ -69,6 +77,12 @@ function renderToolOptions() {
       html += opt('data-penw', w, settings.penW === w,
         `<span class="swatch" style="height:${Math.max(1, w * 6)}px"></span>${String(w).replace('.', ',')}`);
     }
+  } else if (t === 'wall') {
+    html += '<div class="opt-title">Espesor</div>';
+    for (const w of WALL_THICK) {
+      html += opt('data-wallt', w, settings.wallT === w,
+        `<span class="swatch" style="height:${Math.round(w * 40)}px;width:8px"></span>${Math.round(w * 100)} cm`);
+    }
   } else if (t === 'pencil') {
     html += '<div class="opt-title">Trazo</div>';
     for (const [w, name] of PENCIL_WIDTHS) html += opt('data-pencilw', w, settings.pencilW === w, name);
@@ -87,6 +101,7 @@ $('#tool-options').addEventListener('click', (e) => {
   if (!b) return;
   if (b.dataset.penw) settings.penW = Number(b.dataset.penw);
   if (b.dataset.pencilw) settings.pencilW = Number(b.dataset.pencilw);
+  if (b.dataset.wallt) settings.wallT = Number(b.dataset.wallt);
   if (b.dataset.emode) settings.eraserMode = b.dataset.emode;
   if (b.dataset.er) settings.eraserR = Number(b.dataset.er);
   saveSettings();
@@ -170,6 +185,8 @@ function updateStatus() {
   if (settings.grid) parts.push(`Cuadro ${fmtStep(minor)}`);
   if (settings.snap) parts.push(`Imán ${fmtStep(snapStep())}`);
   parts.push(`1:${doc.scale}`);
+  const { total, count } = totalArea();
+  if (count) parts.push(`${count === 1 ? '1 ambiente' : `${count} ambientes`}: ${fmtArea(total)} m²`);
   const s = parts.join(' · ');
   if (s !== lastStatus) { $('#status').textContent = s; lastStatus = s; }
 }
@@ -188,13 +205,15 @@ function updateSelbar() {
   const el = view.sel && findEl(view.sel);
   $('#selbar').classList.toggle('hidden', !el);
   if (!el) return;
-  const isLine = el.type === 'line';
-  $('#sel-edit').classList.toggle('hidden', !isLine);
-  $('#sel-dim').classList.toggle('hidden', !isLine);
-  if (isLine) $('#sel-dim').textContent = el.dim === false ? 'Mostrar cota' : 'Ocultar cota';
+  const seg = isSeg(el);
+  $('#sel-edit').classList.toggle('hidden', !seg);
+  $('#sel-dim').classList.toggle('hidden', !seg);
+  $('#sel-name').classList.toggle('hidden', el.type !== 'room');
+  if (seg) $('#sel-dim').textContent = el.dim === false ? 'Mostrar cota' : 'Ocultar cota';
 }
 
 $('#sel-edit').addEventListener('click', () => view.sel && openSheet({ mode: 'edit', id: view.sel }));
+$('#sel-name').addEventListener('click', () => view.sel && openRoomPanel(view.sel));
 $('#sel-dim').addEventListener('click', () => {
   const el = findEl(view.sel);
   if (!el) return;
@@ -214,10 +233,11 @@ function deleteSelected() {
 
 // ---------- Panel de medida ----------
 // Con teclado propio: el del iPad taparía medio plano.
-const sheet = { open: false, mode: 'new', a: null, id: null, field: 'len', fresh: true, end: 'b', vals: { len: '', ang: '0' } };
+const sheet = { open: false, mode: 'new', type: 'line', a: null, id: null, field: 'len', fresh: true, end: 'b', vals: { len: '', ang: '0' } };
 let lastNew = { len: '', ang: '0' };
 
 function openSheet(o) {
+  closeRoomPanel();
   sheet.open = true;
   sheet.mode = o.mode;
   sheet.field = 'len';
@@ -225,15 +245,17 @@ function openSheet(o) {
   sheet.end = 'b';
   if (o.mode === 'new') {
     sheet.a = o.a;
+    sheet.type = o.type || 'line';
     sheet.vals = { ...lastNew };
   } else {
     const el = findEl(o.id);
-    if (!el || el.type !== 'line') return;
+    if (!el || !isSeg(el)) return;
     sheet.id = o.id;
+    sheet.type = el.type;
     sheet.vals = { len: fmtLen(dist(el.a, el.b)), ang: fmtAng(angleOf(el.a, el.b)) };
   }
   $('#sheet').className = `mode-${o.mode}`;
-  $('#sheet-title').textContent = o.mode === 'new' ? 'Nueva línea' : 'Cambiar medida';
+  $('#sheet-title').textContent = o.mode === 'edit' ? 'Cambiar medida' : sheet.type === 'wall' ? 'Nuevo muro' : 'Nueva línea';
   $('#sheet-ok').textContent = o.mode === 'new' ? 'Crear' : 'Aplicar';
   renderSheet();
 }
@@ -278,7 +300,11 @@ function sheetGeometry() {
 
 function previewSheet() {
   const geo = sheetGeometry();
-  overlay.line = geo ? { a: geo.a, b: geo.b, tool: 'preview', w: settings.penW } : null;
+  const el = sheet.mode === 'edit' && findEl(sheet.id);
+  const t = el ? el.t : settings.wallT;
+  overlay.line = !geo ? null
+    : sheet.type === 'wall' ? { type: 'wall', t, a: geo.a, b: geo.b }
+    : { a: geo.a, b: geo.b, tool: 'preview', w: settings.penW };
   request();
 }
 
@@ -306,7 +332,10 @@ function applySheet(keepGoing) {
   if (!geo) { showHint('Escribí una longitud mayor que cero.', 2500); return; }
   if (sheet.mode === 'new') {
     begin();
-    doc.elements.push({ id: uid(), type: 'line', tool: 'pen', w: settings.penW, a: cleanPt(geo.a), b: geo.b, dim: true });
+    const base = { id: uid(), a: cleanPt(geo.a), b: geo.b, dim: true };
+    doc.elements.push(sheet.type === 'wall'
+      ? { ...base, type: 'wall', t: settings.wallT }
+      : { ...base, type: 'line', tool: 'pen', w: settings.penW });
     commit();
     lastNew = { len: sheet.vals.len, ang: sheet.vals.ang };
     if (keepGoing) {
@@ -334,7 +363,7 @@ function stretchEnd(el, endKey, target) {
   const dx = target.x - old.x, dy = target.y - old.y;
   const moved = new Set([el]);
   for (const other of doc.elements) {
-    if (other.type !== 'line' || other === el) continue;
+    if (!isSeg(other) || other === el) continue;
     const k = dist(other.a, old) < 1e-6 ? 'a' : dist(other.b, old) < 1e-6 ? 'b' : null;
     if (!k) continue;
     const far = k === 'a' ? 'b' : 'a';
@@ -343,7 +372,7 @@ function stretchEnd(el, endKey, target) {
     other[far] = cleanPt({ x: farOld.x + dx, y: farOld.y + dy });
     moved.add(other);
     for (const third of doc.elements) {
-      if (third.type !== 'line' || moved.has(third)) continue;
+      if (!isSeg(third) || moved.has(third)) continue;
       for (const kk of ['a', 'b']) if (dist(third[kk], farOld) < 1e-6) third[kk] = { ...other[far] };
     }
   }
@@ -367,9 +396,60 @@ $('#sheet-ok').addEventListener('click', () => applySheet(false));
 $('#sheet-next').addEventListener('click', () => applySheet(true));
 $('#sheet-close').addEventListener('click', closeSheet);
 
+// ---------- Panel del ambiente (nombre) ----------
+const roomPanel = { id: null };
+
+function openRoomPanel(id, isNew = false) {
+  const el = findEl(id);
+  if (!el || el.type !== 'room') return;
+  closeSheet();
+  roomPanel.id = id;
+  const f = roomAt(el.p);
+  $('#room-area').textContent = f ? `${fmtArea(f.area)} m²` : 'sin cerrar';
+  $('#room-name').value = el.name || '';
+  $('#room-chips').innerHTML = ROOM_NAMES
+    .map((n) => `<button data-name="${n}" class="${n === el.name ? 'on' : ''}">${n}</button>`).join('');
+  $('#roompanel').classList.remove('hidden');
+  $('#room-title').textContent = isNew ? 'Ambiente nuevo' : 'Ambiente';
+}
+
+function closeRoomPanel() {
+  roomPanel.id = null;
+  $('#roompanel').classList.add('hidden');
+}
+
+function setRoomName(name) {
+  const el = findEl(roomPanel.id);
+  if (!el) return;
+  const clean = name.trim().slice(0, 40) || 'Ambiente';
+  if (clean === el.name) return;
+  begin();
+  el.name = clean;
+  commit();
+}
+
+$('#roompanel').addEventListener('pointerdown', (e) => e.stopPropagation());
+$('#room-chips').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  setRoomName(b.dataset.name);
+  closeRoomPanel();
+});
+$('#room-name').addEventListener('change', (e) => setRoomName(e.target.value));
+$('#room-name').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { setRoomName(e.target.value); e.target.blur(); closeRoomPanel(); }
+});
+$('#room-ok').addEventListener('click', () => { setRoomName($('#room-name').value); closeRoomPanel(); });
+$('#room-close').addEventListener('click', closeRoomPanel);
+$('#room-delete').addEventListener('click', () => {
+  view.sel = roomPanel.id;
+  deleteSelected();
+  closeRoomPanel();
+});
+
 // ---------- Teclado (iPad con teclado o computadora) ----------
 window.addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'SELECT') return;
+  if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
   if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
@@ -385,7 +465,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (isBusy()) return;
-  const keys = { v: 'select', p: 'pencil', b: 'pen', l: 'line', e: 'eraser' };
+  const keys = { v: 'select', p: 'pencil', b: 'pen', l: 'line', m: 'wall', s: 'room', e: 'eraser' };
   const t = keys[e.key.toLowerCase()];
   if (t) { setTool(t); return; }
   if (e.key === 'Delete' || e.key === 'Backspace') deleteSelected();

@@ -2,13 +2,19 @@
 // La escena fija (cuadrícula + elementos) se guarda en un lienzo aparte y solo se rehace cuando cambia,
 // así el trazo en curso se dibuja rápido aunque el plano tenga muchos elementos.
 
-import { doc, settings, cam, view, findEl } from './doc.js';
-import { fmtLen, fmtAng, angleOf, dist } from './geom.js';
+import { doc, settings, cam, view, findEl, isSeg } from './doc.js';
+import { fmtLen, fmtAng, fmtArea, angleOf, dist, pointInPoly } from './geom.js';
+import { roomAt, faces } from './rooms.js';
 
 export const COLORS = {
   pencil: '#5d636c',
   pen: '#16181b',
   preview: '#2563eb',
+  wallFill: '#5b616b',
+  wallLine: '#16181b',
+  roomFill: 'rgba(37, 99, 235, 0.07)',
+  roomText: '#1d2127',
+  warn: '#b45309',
   gridMinor: '#eceef1',
   gridMajor: '#d6dbe2',
   dim: '#1f4fbf',
@@ -139,20 +145,96 @@ function drawGrid(ctx) {
 // ---------- Elementos ----------
 // c = cámara a usar (la de pantalla o la de exportación). opts.labels recibe las zonas tocables de las cotas.
 export function drawElements(ctx, c, opts = {}) {
+  const font = opts.fontPx || 12;
+  // Orden: fondo de ambientes, muros, trazos y líneas, y arriba de todo cotas y rótulos para que se lean.
+  const rooms = doc.elements.filter((e) => e.type === 'room').map((r) => ({ r, f: roomAt(r.p) }));
+  for (const { f } of rooms) if (f) fillPoly(ctx, f.inner, c, COLORS.roomFill);
+  drawWalls(ctx, doc.elements.filter((e) => e.type === 'wall'), c);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   for (const el of doc.elements) {
     if (el.type === 'stroke') drawStroke(ctx, el, c);
     else if (el.type === 'line') drawLineEl(ctx, el, c);
   }
-  // Las cotas van arriba de todo para que se lean.
-  const font = opts.fontPx || 12;
+  const fs = faces();
+  const inside = fs.length ? (p) => fs.some((f) => pointInPoly(p, f.pts)) : null;
   for (const el of doc.elements) {
-    if (el.type === 'line' && el.dim !== false) {
-      const box = drawDim(ctx, el.a, el.b, c, font, opts);
+    if (isSeg(el) && el.dim !== false) {
+      const wall = el.type === 'wall';
+      const box = drawDim(ctx, el.a, el.b, c, font, opts, wall ? (el.t / 2) * c.z : 0, wall ? inside : null);
       if (box && opts.labels) opts.labels.push({ id: el.id, ...box });
     }
   }
+  for (const { r, f } of rooms) drawRoomLabel(ctx, r, f, c, font);
+}
+
+// Muros: primero todos los contornos y después todos los rellenos, así los encuentros
+// (en L, en T, en cruz) quedan limpios, sin líneas por dentro.
+// En los extremos unidos a otro muro se alarga medio espesor para cerrar la esquina.
+export function drawWalls(ctx, walls, c, joinEnds = true) {
+  if (!walls.length) return;
+  const key = (p) => `${Math.round(p.x * 1e4)},${Math.round(p.y * 1e4)}`;
+  const count = new Map();
+  if (joinEnds) for (const w of walls) for (const p of [w.a, w.b]) count.set(key(p), (count.get(key(p)) || 0) + 1);
+  const ow = Math.max(1, (0.35 / 1000) * doc.scale * c.z); // contorno de 0,35 mm a escala
+  ctx.lineCap = 'butt';
+  for (const pass of [0, 1]) {
+    ctx.strokeStyle = pass ? COLORS.wallFill : COLORS.wallLine;
+    for (const w of walls) {
+      const len = dist(w.a, w.b);
+      if (len < 1e-9) continue;
+      const ux = (w.b.x - w.a.x) / len, uy = (w.b.y - w.a.y) / len;
+      const edge = pass ? 0 : ow / c.z;
+      const ea = (count.get(key(w.a)) > 1 ? w.t / 2 : 0) + edge;
+      const eb = (count.get(key(w.b)) > 1 ? w.t / 2 : 0) + edge;
+      ctx.lineWidth = Math.max(1, w.t * c.z + (pass ? 0 : 2 * ow));
+      ctx.beginPath();
+      ctx.moveTo((w.a.x - ux * ea) * c.z + c.ox, (w.a.y - uy * ea) * c.z + c.oy);
+      ctx.lineTo((w.b.x + ux * eb) * c.z + c.ox, (w.b.y + uy * eb) * c.z + c.oy);
+      ctx.stroke();
+    }
+  }
+  ctx.lineCap = 'round';
+}
+
+function fillPoly(ctx, pts, c, color) {
+  ctx.beginPath();
+  pts.forEach((p, i) => {
+    const x = p.x * c.z + c.ox, y = p.y * c.z + c.oy;
+    if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+  });
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+// Rótulo del ambiente: nombre y superficie (o "sin cerrar" si las paredes no forman un recinto).
+function drawRoomLabel(ctx, room, f, c, font) {
+  const s = w2s(room.p, c);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  const line = (text, y, weight, size, color) => {
+    ctx.font = `${weight} ${size}px -apple-system, "Segoe UI", Roboto, sans-serif`;
+    ctx.lineWidth = size * 0.3;
+    ctx.strokeStyle = 'rgba(251,251,249,0.95)';
+    ctx.strokeText(text, s.x, y);
+    ctx.fillStyle = color;
+    ctx.fillText(text, s.x, y);
+  };
+  line(room.name || 'Ambiente', s.y - font * 0.7, 700, Math.round(font * 1.15), COLORS.roomText);
+  line(f ? `${fmtArea(f.area)} m²` : 'sin cerrar', s.y + font * 0.75, 500, font, f ? COLORS.dim : COLORS.warn);
+}
+
+// Suma de las superficies de todos los ambientes rotulados.
+export function totalArea() {
+  let t = 0, n = 0;
+  for (const el of doc.elements) {
+    if (el.type !== 'room') continue;
+    const f = roomAt(el.p);
+    if (f) { t += f.area; n++; }
+  }
+  return { total: t, count: n };
 }
 
 export function drawStroke(ctx, el, c) {
@@ -198,7 +280,8 @@ function drawLineEl(ctx, el, c) {
 }
 
 // Cota: el número sobre la línea, girado para que se lea, del lado de arriba o de la izquierda.
-export function drawDim(ctx, wa, wb, c, fontPx = 12, opts = {}) {
+// inside(p): si se pasa, la cota va del lado que queda fuera de los ambientes (muros exteriores: afuera).
+export function drawDim(ctx, wa, wb, c, fontPx = 12, opts = {}, extra = 0, inside = null) {
   const a = w2s(wa, c), b = w2s(wb, c);
   const len = Math.hypot(b.x - a.x, b.y - a.y);
   if (len < 26) return null;
@@ -206,7 +289,11 @@ export function drawDim(ctx, wa, wb, c, fontPx = 12, opts = {}) {
   if (opts.w && (mx < -60 || my < -60 || mx > opts.w + 60 || my > opts.h + 60)) return null;
   let nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
   if (ny > 0.0001 || (Math.abs(ny) <= 0.0001 && nx > 0)) { nx = -nx; ny = -ny; }
-  const off = fontPx * 0.95;
+  const off = fontPx * 0.95 + extra;
+  if (inside) {
+    const toW = (sx, sy) => ({ x: (sx - c.ox) / c.z, y: (sy - c.oy) / c.z });
+    if (inside(toW(mx + nx * off, my + ny * off)) && !inside(toW(mx - nx * off, my - ny * off))) { nx = -nx; ny = -ny; }
+  }
   const x = mx + nx * off, y = my + ny * off;
   let ang = Math.atan2(b.y - a.y, b.x - a.x);
   if (ang > Math.PI / 2 + 1e-6) ang -= Math.PI;
@@ -249,10 +336,16 @@ function drawOverlay(ctx) {
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
       request();
     }
-    ctx.strokeStyle = COLORS[L.tool] || COLORS.pen;
-    ctx.lineWidth = strokePx(L, cam.z, 0.6);
-    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-    drawDim(ctx, L.a, L.b, cam, 12);
+    if (L.type === 'wall') {
+      drawWalls(ctx, [L], cam, false);
+      ctx.lineCap = 'round';
+      drawDim(ctx, L.a, L.b, cam, 12, {}, (L.t / 2) * cam.z);
+    } else {
+      ctx.strokeStyle = COLORS[L.tool] || COLORS.pen;
+      ctx.lineWidth = strokePx(L, cam.z, 0.6);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      drawDim(ctx, L.a, L.b, cam, 12);
+    }
     dot(ctx, a, 3.5, COLORS.accent);
     if (overlay.measure) drawBubble(ctx, b, `${fmtLen(dist(L.a, L.b))} m · ${fmtAng(angleOf(L.a, L.b))}°`);
   }
@@ -273,11 +366,17 @@ function drawOverlay(ctx) {
 
 function drawSelection(ctx, el) {
   ctx.strokeStyle = COLORS.sel;
-  if (el.type === 'line') {
+  if (isSeg(el)) {
     const a = w2s(el.a), b = w2s(el.b);
-    ctx.lineWidth = strokePx(el, cam.z) + 10;
+    ctx.lineWidth = (el.type === 'wall' ? el.t * cam.z : strokePx(el, cam.z)) + 10;
     ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
     handle(ctx, a); handle(ctx, b);
+  } else if (el.type === 'room') {
+    const s = w2s(el.p);
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(s.x, s.y, 54, 30, 0, 0, Math.PI * 2);
+    ctx.stroke();
   } else {
     ctx.lineWidth = strokePx(el, cam.z) + 10;
     ctx.beginPath();
@@ -359,7 +458,8 @@ export function bounds() {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const add = (x, y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
   for (const el of doc.elements) {
-    if (el.type === 'line') { add(el.a.x, el.a.y); add(el.b.x, el.b.y); }
+    if (isSeg(el)) { add(el.a.x, el.a.y); add(el.b.x, el.b.y); }
+    else if (el.type === 'room') add(el.p.x, el.p.y);
     else for (const p of el.pts) add(p[0], p[1]);
   }
   return x0 === Infinity ? null : { x0, y0, x1, y1 };
