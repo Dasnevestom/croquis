@@ -1,0 +1,4 @@
+# Ajustes locales de Claude Code (pueden tener datos de esta PC)
+.claude/settings.local.json
+Thumbs.db
+desktop.ini

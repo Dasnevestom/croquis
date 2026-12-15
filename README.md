@@ -1,0 +1,42 @@
+# Croquis
+
+App para iPad y Apple Pencil para hacer croquis y plantas con medidas.
+
+## Probarla
+
+### En la computadora
+Abrí una terminal en esta carpeta y corré:
+
+```
+python -m http.server 8000 --bind 0.0.0.0
+```
+
+Después abrí http://localhost:8000 en el navegador.
+
+### En el iPad (misma red Wi-Fi que la PC)
+1. Con el servidor de arriba corriendo, en el iPad abrí Safari y entrá a `http://<IP de la PC>:8000`
+   (por ejemplo `http://192.168.1.5:8000`). Si Windows pregunta por el firewall, permití Python en redes privadas.
+2. Para tenerla como app: botón Compartir → **Agregar a pantalla de inicio**.
+
+Para que funcione **sin internet** y sin la PC prendida, hay que publicarla en https
+(Netlify, GitHub Pages o Cloudflare Pages, gratis): ahí el iPad la guarda completa.
+
+## Cómo se usa
+
+| Herramienta | Qué hace |
+|---|---|
+| Elegir | Tocá algo para seleccionarlo y arrastralo para moverlo. En una línea, arrastrá un extremo para estirarla. |
+| Lápiz | Boceto con presión. Terminá un trazo y dejá el lápiz quieto: se vuelve una recta con medida. |
+| Estilógrafo | Ancho fijo (0,1 a 0,8 mm a la escala elegida). También convierte trazos en rectas. |
+| Línea | Arrastrá y ves la medida en vivo. Tocá un punto sin arrastrar para escribir la medida y la dirección. |
+| Goma | Borra el trazo entero o solo por donde pasa (modo Parcial). |
+
+- **Tocar una cota** abre el panel para cambiarla. Si es una pared de un ambiente, el ambiente se estira y sigue recto.
+- **Imán**: engancha a la cuadrícula, a los extremos y a los puntos medios. **Ángulos**: engancha a 90°, 45° y 15°.
+- **Dos dedos**: mover y hacer zoom. **Toque con dos dedos**: deshacer. **Con tres**: rehacer.
+- Todo se guarda solo en el iPad.
+
+Atajos con teclado: V, P, B, L, E (herramientas), Ctrl/Cmd+Z, Supr para borrar, F para ver todo.
+
+## Para quien programa
+Leer `croquis_cerebro.md` (decisiones y estructura) y `croquis_mapa.md` (funciones y relaciones).

@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Croquis">
+  <meta name="theme-color" content="#f4f5f7">
+  <title>Croquis</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" type="image/png" href="icons/icon-180.png">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div id="app">
+    <!-- Barra superior -->
+    <header id="topbar">
+      <div class="group">
+        <span class="brand">Croquis</span>
+        <button class="icon-btn" id="btn-undo" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">
+          <svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-redo" title="Rehacer (Ctrl+Shift+Z)" aria-label="Rehacer">
+          <svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
+        </button>
+      </div>
+
+      <div class="group toggles">
+        <button class="pill" data-toggle="grid" title="Mostrar la cuadrícula">Cuadrícula</button>
+        <button class="pill" data-toggle="snap" title="Enganchar a la cuadrícula y a los extremos">Imán</button>
+        <button class="pill" data-toggle="angles" title="Enganchar ángulos de 90°, 45° y 15°">Ángulos</button>
+        <button class="pill" data-toggle="fingerDraw" title="Permitir dibujar con el dedo">Dibujar con dedo</button>
+        <label class="select-wrap" title="Paso del imán">
+          <span>Paso</span>
+          <select id="sel-step">
+            <option value="auto">Auto</option>
+            <option value="0.01">1 cm</option>
+            <option value="0.05">5 cm</option>
+            <option value="0.1">10 cm</option>
+            <option value="0.25">25 cm</option>
+            <option value="0.5">50 cm</option>
+            <option value="1">1 m</option>
+          </select>
+        </label>
+        <label class="select-wrap" title="Escala del dibujo (define el grosor real de los estilógrafos)">
+          <span>Escala</span>
+          <select id="sel-scale">
+            <option value="20">1:20</option>
+            <option value="50">1:50</option>
+            <option value="100">1:100</option>
+            <option value="200">1:200</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="group">
+        <button class="icon-btn" id="btn-fit" title="Ver todo el dibujo" aria-label="Ver todo">
+          <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-export" title="Exportar imagen PNG" aria-label="Exportar">
+          <svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 17v3h16v-3"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-new" title="Dibujo nuevo" aria-label="Nuevo">
+          <svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M12 11v6M9 14h6"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Herramientas -->
+    <nav id="toolbar">
+      <button class="tool" data-tool="select" title="Seleccionar (V)">
+        <svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 1.5L10 19z"/></svg>
+        <span>Elegir</span>
+      </button>
+      <button class="tool" data-tool="pencil" title="Lápiz (P)">
+        <svg viewBox="0 0 24 24"><path d="M4 20l1-5L15.5 4.5a2.1 2.1 0 0 1 3 3L8 18z"/><path d="M13.5 6.5l3 3"/></svg>
+        <span>Lápiz</span>
+      </button>
+      <button class="tool" data-tool="pen" title="Estilógrafo (B)">
+        <svg viewBox="0 0 24 24"><path d="M14 3l7 7-6 2-5 5-3-3 5-5z"/><path d="M7 14l-4 7 7-4"/></svg>
+        <span>Estilógrafo</span>
+      </button>
+      <button class="tool" data-tool="line" title="Línea con medida (L)">
+        <svg viewBox="0 0 24 24"><path d="M4 18L20 6"/><circle cx="4" cy="18" r="1.6"/><circle cx="20" cy="6" r="1.6"/><path d="M7 21l-1.5-2M17.5 9.5 19 11.5" /></svg>
+        <span>Línea</span>
+      </button>
+      <button class="tool" data-tool="eraser" title="Goma (E)">
+        <svg viewBox="0 0 24 24"><path d="M8 20h12"/><path d="M4.5 14.5 14 5l6 6-8.5 8.5H8z"/><path d="M9 10l6 6"/></svg>
+        <span>Goma</span>
+      </button>
+
+      <div id="tool-options"></div>
+    </nav>
+
+    <!-- Lienzo -->
+    <main id="stage">
+      <canvas id="canvas"></canvas>
+
+      <div id="selbar" class="hidden">
+        <button id="sel-edit">Editar medida</button>
+        <button id="sel-dim">Ocultar cota</button>
+        <button id="sel-delete" class="danger">Borrar</button>
+      </div>
+
+      <div id="hint"></div>
+      <div id="status"></div>
+    </main>
+
+    <!-- Panel de medida (teclado propio para no tapar el dibujo con el teclado del iPad) -->
+    <aside id="sheet" class="hidden" aria-label="Medida de la línea">
+      <div class="sheet-head">
+        <span id="sheet-title">Nueva línea</span>
+        <button class="icon-btn small" id="sheet-close" aria-label="Cerrar">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="fields">
+        <button class="field active" data-field="len">
+          <span class="lbl">Longitud</span>
+          <span class="val" id="f-len">0</span>
+          <span class="unit">m</span>
+        </button>
+        <button class="field" data-field="ang">
+          <span class="lbl">Ángulo</span>
+          <span class="val" id="f-ang">0</span>
+          <span class="unit">°</span>
+        </button>
+      </div>
+      <div class="dirs">
+        <button data-ang="135">↖</button><button data-ang="90">↑</button><button data-ang="45">↗</button>
+        <button data-ang="180">←</button><span class="dir-center"></span><button data-ang="0">→</button>
+        <button data-ang="225">↙</button><button data-ang="270">↓</button><button data-ang="315">↘</button>
+      </div>
+      <div class="keypad">
+        <button data-key="7">7</button><button data-key="8">8</button><button data-key="9">9</button>
+        <button data-key="4">4</button><button data-key="5">5</button><button data-key="6">6</button>
+        <button data-key="1">1</button><button data-key="2">2</button><button data-key="3">3</button>
+        <button data-key=",">,</button><button data-key="0">0</button><button data-key="back">⌫</button>
+      </div>
+      <div class="edit-only end-choice">
+        <span>Se mueve el extremo</span>
+        <div class="seg">
+          <button data-end="b" class="on">final</button>
+          <button data-end="a">inicial</button>
+        </div>
+      </div>
+      <div class="sheet-actions">
+        <button id="sheet-next" class="new-only">Crear y seguir</button>
+        <button id="sheet-ok" class="primary">Crear</button>
+      </div>
+    </aside>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
